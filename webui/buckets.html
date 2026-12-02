@@ -24,9 +24,13 @@
 	</section>
 
 	<section class="panel">
-		<h2>Add hashes to bucket</h2>
+		<h2>Add files to bucket</h2>
 		<div class="row">
 			<select id="bucket-select"></select>
+			<select id="id-mode" title="What the pasted lines are">
+				<option value="hash">sha256 hashes</option>
+				<option value="file_id">file_ids (faster)</option>
+			</select>
 		</div>
 		<textarea id="hash-input" rows="10" placeholder="One hydrus sha256 hash per line"></textarea>
 		<div class="row">

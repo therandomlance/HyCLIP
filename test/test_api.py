@@ -81,6 +81,10 @@ def main():
 	assert r.status_code == 200 and r.json() == {"added": 0, "pending": [], "already_queued": 0, "unknown": []}
 	# non-empty hash list requires hydrus -> 503
 	assert client.post("/add_hashes_to_bucket", json={"bucket_id": 1, "hashes": ["deadbeef"]}).status_code == 503
+	# file_ids: empty short-circuits, non-empty also requires hydrus
+	r = client.post("/add_hashes_to_bucket", json={"bucket_id": 1, "file_ids": []})
+	assert r.status_code == 200 and r.json()["added"] == 0
+	assert client.post("/add_hashes_to_bucket", json={"bucket_id": 1, "file_ids": [1]}).status_code == 503
 
 	# ---- heartbeat: aggregates model + hydrus + db status ----
 	hb = client.get("/heartbeat").json()

@@ -73,11 +73,33 @@ $("#create-bucket").onclick = async () => {
 	} catch (e) { status(`Error: ${e.message}`); }
 };
 
+const ID_MODE_PLACEHOLDER = {
+	hash: "One hydrus sha256 hash per line",
+	file_id: "One hydrus file_id per line",
+};
+const idMode = $("#id-mode");
+idMode.value = localStorage.getItem("hyclip.bucketIdMode") ?? "hash";
+const applyIdMode = () => {
+	localStorage.setItem("hyclip.bucketIdMode", idMode.value);
+	$("#hash-input").placeholder = ID_MODE_PLACEHOLDER[idMode.value];
+};
+idMode.onchange = applyIdMode;
+applyIdMode();
+
 $("#add-hashes").onclick = async () => {
 	const bucketId = $("#bucket-select").value;
 	if (!bucketId) { status("Create a bucket first"); return; }
-	const hashes = $("#hash-input").value.split("\n").map((h) => h.trim()).filter(Boolean);
-	if (!hashes.length) return;
+	const lines = $("#hash-input").value.split("\n").map((h) => h.trim()).filter(Boolean);
+	if (!lines.length) return;
+	const byId = idMode.value === "file_id";
+	let body;
+	if (byId) {
+		const bad = lines.filter((l) => !/^\d+$/.test(l));
+		if (bad.length) { status(`Not a file_id: ${bad.slice(0, 3).join(", ")}${bad.length > 3 ? "…" : ""}`); return; }
+		body = { bucket_id: Number(bucketId), file_ids: lines.map(Number) };
+	} else {
+		body = { bucket_id: Number(bucketId), hashes: lines };
+	}
 
 	$("#add-hashes").dataset.busy = "1";
 	updateRequires();
@@ -86,10 +108,10 @@ $("#add-hashes").onclick = async () => {
 	const step = $("#add-step");
 	bar.hidden = true;
 	counts.textContent = "";
-	step.textContent = "Step 1: Resolving hashes…";
-	status(`Resolving ${hashes.length} hash(es)…`);
+	step.textContent = byId ? "Step 1: Adding ingested files…" : "Step 1: Resolving hashes…";
+	status(byId ? `Adding ${lines.length} file_id(s)…` : `Resolving ${lines.length} hash(es)…`);
 	try {
-		const r = await post("/add_hashes_to_bucket", { bucket_id: Number(bucketId), hashes });
+		const r = await post("/add_hashes_to_bucket", body);
 
 		// Ingest the pending files in batches, adding each newly-ingested batch to the bucket
 		const pending = r.pending;

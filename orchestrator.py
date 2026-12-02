@@ -246,8 +246,32 @@ class Orchestrator():
 		return results
 
 	# ===== Buckets =====
-	def add_hashes_to_bucket(self, bucket_id:int, hash_ids:list[int]):
-		return
+	def add_file_ids_to_bucket(self, bucket_id:int, hash_ids:list[int]) -> dict:
+		"""Add already-ingested hash_ids to the bucket (dequeuing them); return the rest with their paths for the client to ingest.
+		Ids hydrus has no local path for come back in `unknown`. Raises ValueError for an unknown bucket."""
+		members = set(self.DB.get_bucket_members(bucket_id) or [])
+
+		ingested, not_ingested = [], []
+		for hid in hash_ids:
+			(ingested if self.DB.exists_hash_id(hid) else not_ingested).append(hid)
+
+		to_add = [hid for hid in ingested if hid not in members]
+		if to_add:
+			self.DB.add_to_bucket(bucket_id, to_add)
+			self.DB.dequeue_hashes(to_add)
+
+		pending, unknown = [], []
+		for hid in not_ingested:
+			try:
+				path = self.HY.get_file_path(file_id=hid)["path"]
+			except Exception:
+				unknown.append(hid)  # unknown to hydrus, or no local file (trashed/deleted)
+				continue
+			pending.append({"hash_id": hid, "path": path})
+
+		already_queued = len(self.DB.get_queued_ids([p["hash_id"] for p in pending]))
+
+		return {"added": len(to_add), "pending": pending, "already_queued": already_queued, "unknown": unknown}
 
 
 	# ===== Queue working =====

@@ -81,7 +81,8 @@ class IngestEnqueueRequest(BaseModel):
 
 class AddHashesToBucketRequest(BaseModel):
 	bucket_id: int
-	hashes: list[str]
+	hashes: list[str] = []
+	file_ids: list[int] = []
 
 class FileActionRequest(BaseModel):
 	hash_ids: list[int]
@@ -429,44 +430,30 @@ def ingest_enqueue(req: IngestEnqueueRequest):
 
 @app.post("/add_hashes_to_bucket")
 def add_hashes_to_bucket(req: AddHashesToBucketRequest):
-	"""Resolve sha256 hashes via hydrus: add ingested ones to the bucket, return the rest for the client to ingest."""
-	# TODO I can probably improve this a lot
+	"""Add files by sha256 hash and/or hydrus file_id: ingested ones go in the bucket now, the rest are returned for the client to ingest.
+	file_ids skip the hydrus hash->file_id lookup entirely."""
 	hashes = [h.strip() for h in req.hashes if h.strip()]
-	if not hashes:
+	file_ids = list(dict.fromkeys(req.file_ids))
+	if not hashes and not file_ids:
 		return {"added": 0, "pending": [], "already_queued": 0, "unknown": []}
 
 	_assert_hydrus()
-	try:
-		meta = ORCH.HY.get_file_metadata(hashes=hashes, only_return_identifiers=True).get("metadata", [])
-	except hydrus_api.APIError as e:
-		raise HTTPException(status_code=e.response.status_code, detail="hydrus: " + e.response.text)
+	unknown = []
+	if hashes:
+		try:
+			meta = ORCH.HY.get_file_metadata(hashes=hashes, only_return_identifiers=True).get("metadata", [])
+		except hydrus_api.APIError as e:
+			raise HTTPException(status_code=e.response.status_code, detail="hydrus: " + e.response.text)
+		known = {m["hash"]: m["file_id"] for m in meta if m.get("file_id") is not None}
+		unknown = [h for h in hashes if h not in known]
+		file_ids += [fid for fid in known.values() if fid not in file_ids]
 
-	known = {m["hash"]: m["file_id"] for m in meta if m.get("file_id") is not None}
-	unknown = [h for h in hashes if h not in known]
-
-	# bucket_members requires the embedding to exist; only already-ingested files can be added now
 	try:
-		members = set(ORCH.DB.get_bucket_members(req.bucket_id) or [])
+		r = ORCH.add_file_ids_to_bucket(req.bucket_id, file_ids)
 	except ValueError as e:
 		raise HTTPException(status_code=404, detail=str(e))
-	ingested = [fid for fid in known.values() if ORCH.DB.exists_hash_id(fid) and fid not in members]
-	if ingested:
-		ORCH.DB.add_to_bucket(req.bucket_id, ingested)
-		ORCH.DB.dequeue_hashes(ingested)
-
-	pending = []
-	for fid in known.values():
-		if ORCH.DB.exists_hash_id(fid):
-			continue
-		try:
-			path = ORCH.HY.get_file_path(file_id=fid)["path"]
-		except Exception:
-			continue
-		pending.append({"hash_id": fid, "path": path})
-
-	already_queued = len(ORCH.DB.get_queued_ids([p["hash_id"] for p in pending]))
-
-	return {"added": len(ingested), "pending": pending, "already_queued": already_queued, "unknown": unknown}
+	r["unknown"] = unknown + [str(fid) for fid in r["unknown"]]
+	return r
 
 # ====== Tags ======
 @app.get("/list_tags")

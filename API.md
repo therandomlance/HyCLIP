@@ -443,18 +443,18 @@ Find hydrus files tagged `tag` (default `hyclip:ingest`), enqueue them for inges
 `skipped` counts tagged files with no local path (e.g. trashed/deleted). Drive the queue with `queue_status`/`work_queue`.
 
 ### `POST /add_hashes_to_bucket`
-Resolve sha256 hashes via hydrus: already-ingested files are added to the bucket immediately (and removed from the ingest queue if present); the rest are returned as `pending` for the client to ingest via `ingest_image_batch` and then add via `insert_into_bucket`. Requires `API_KEY`; **404** if the bucket doesn't exist.
+Add files by sha256 hash (`hashes`, resolved via hydrus) and/or hydrus `file_id` (`file_ids`, no hash lookup — much faster). Both fields are optional and can be combined. Already-ingested files are added to the bucket immediately (and removed from the ingest queue if present); the rest are returned as `pending` for the client to ingest via `ingest_image_batch` and then add via `insert_into_bucket`. Requires `API_KEY`; **404** if the bucket doesn't exist.
 
 **Request**
 ```json
-{"bucket_id": 1, "hashes": ["<sha256>", ...]}
+{"bucket_id": 1, "hashes": ["<sha256>", ...], "file_ids": [123, ...]}
 ```
 
 **Response**
 ```json
 {"added": 3, "pending": [{"hash_id": 222, "path": "/media/img/b.jpg"}], "already_queued": 1, "unknown": ["<sha256>", ...]}
 ```
-`already_queued` counts how many `pending` files are also sitting in the ingest queue (ingesting them dequeues them). `unknown` lists hashes hydrus didn't recognize.
+`already_queued` counts how many `pending` files are also sitting in the ingest queue (ingesting them dequeues them). `unknown` lists hashes hydrus didn't recognize, plus (as strings) any not-yet-ingested file_ids hydrus has no local file for.
 
 ### `GET /file_metadata?hash_id=`
 Tags, notes and known URLs for one file (powers the fullscreen viewer's metadata panel). `tags` is the sorted union of current display tags across all tag services. **404** if hydrus doesn't know the file.
